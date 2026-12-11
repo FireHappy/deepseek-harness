@@ -47,6 +47,25 @@ const ROW_CONTENT_VISIBILITY = ((): boolean => {
   }
 })()
 
+/**
+ * Fork experiment — windowed transcript.
+ *
+ * The Session view keeps every loaded entry mounted. For transcripts that grow
+ * past a window we mount only the newest slice and grow it when the reader
+ * scrolls to the top, so switching into a long Session paints a bounded number
+ * of rows. `?win=0` turns the window off for A/B comparison.
+ */
+const CHAT_WINDOW_INITIAL = 60
+const CHAT_WINDOW_STEP = 40
+const CHAT_WINDOW_ENABLED = ((): boolean => {
+  try {
+    return new URLSearchParams(window.location.search).get('win') !== '0'
+  }
+  catch {
+    return true
+  }
+})()
+
 /** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
 function openFailureMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : String(error)
@@ -107,6 +126,11 @@ export function ChatView({
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
   const entries = useMemo<readonly RenderEntry[]>(() => groupedEntries
     ?? order.map(key => ({ kind: 'node', key: key as NodeKey })), [groupedEntries, order])
+  // Fork: mount only the newest slice; scrolling to the top widens it.
+  const [windowCount, setWindowCount] = useState(CHAT_WINDOW_INITIAL)
+  useEffect(() => { setWindowCount(CHAT_WINDOW_INITIAL) }, [sessionId])
+  const windowStart = CHAT_WINDOW_ENABLED ? Math.max(0, entries.length - windowCount) : 0
+  const windowedEntries = windowStart > 0 ? entries.slice(windowStart) : entries
   const nodeStore = useChat(s => s.nodes)
   // A folded Conversation withholds inherited history: the Chat requests no older pages and shows no history control.
   const inheritedFolded = useConversation(snapshot => snapshot.inheritedHistoryFolded === true)
@@ -257,6 +281,19 @@ export function ChatView({
     loadedTurns: turnNavigationItems,
     transcriptView,
   })
+  const windowEdgeRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const root = scroll.listRef.current
+    const edge = windowEdgeRef.current
+    if (root === null || edge === null || windowStart === 0) return
+    const observer = new IntersectionObserver((records) => {
+      if (records.some(record => record.isIntersecting)) {
+        setWindowCount(count => count + CHAT_WINDOW_STEP)
+      }
+    }, { root, rootMargin: '600px 0px 0px 0px' })
+    observer.observe(edge)
+    return () => { observer.disconnect() }
+  }, [scroll.listRef, windowStart])
   const interactionSurfaceRef = useRef<HTMLDivElement>(null)
   const interactionIds = useInteractionIds(ids => ids)
   const textInteraction = useTextInteraction(scroll.columnRef, interactionSurfaceRef, dispatchInteraction, interactionIds)
@@ -287,10 +324,14 @@ export function ChatView({
                 {t('chat.loadError', { message: openError.message, code: openError.code })}
               </div>
             )}
-            {!inheritedFolded && (hasMore || historyWasPartial) && (
+            {windowStart > 0 && <div ref={windowEdgeRef} aria-hidden />}
+            {!inheritedFolded && (windowStart > 0 || hasMore || historyWasPartial) && (
               <div className={css.older} ref={scroll.historyEdgeRef} data-chat-history={historyLoadStatus}>
-                <button type="button" disabled={!hasMore}
-                  onClick={scroll.loadEarlier}>
+                <button type="button" disabled={windowStart === 0 && !hasMore}
+                  onClick={() => {
+                    if (windowStart > 0) setWindowCount(count => count + CHAT_WINDOW_STEP)
+                    else scroll.loadEarlier()
+                  }}>
                   {([
                     ['more', t('chat.loadOlder')],
                     ['loading', t('chat.loadingOlder')],
@@ -316,7 +357,7 @@ export function ChatView({
               renderCode={renderCode}
             >
               {renderSlot('conversation.chat.flow', {
-                entries, pendingInputs, lastInputTurn, deferCollapse,
+                entries: windowedEntries, pendingInputs, lastInputTurn, deferCollapse,
                 cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
               }, { hookContext: flowContext })}
             </MarkdownDelegateProvider>
