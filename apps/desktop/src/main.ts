@@ -30,6 +30,7 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
+import os from 'node:os'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -251,6 +252,13 @@ function chromeFallbackFill(): string {
   return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
 }
 
+/** macOS 26 (Darwin 25) composites sidebar vibrancy over a transparent window slowly. */
+function darwinSidebarVibrancy(): boolean {
+  if (process.env.MDSH_VIBRANCY === '1') return true
+  if (process.env.MDSH_OPAQUE_WINDOW === '1') return false
+  return Number(os.release().split('.')[0] ?? 0) < 25
+}
+
 /**
  * Add the effective Desktop palette to a Platform authorization URL so the
  * login page opens in the application's theme. `system` resolves through
@@ -283,11 +291,15 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     ...(process.platform === 'darwin' ? {
       titleBarStyle: 'hiddenInset' as const,
       trafficLightPosition: { x: 16, y: 18 },
-      vibrancy: 'sidebar' as const,
-      // 'active' keeps the vibrancy material stable when the window blurs;
-      // 'followWindow' washes the sidebar out behind an unfocused window.
-      visualEffectState: 'active' as const,
-      backgroundColor: '#00000000',
+      ...(darwinSidebarVibrancy()
+        ? {
+          vibrancy: 'sidebar' as const,
+          // 'active' keeps the vibrancy material stable when the window blurs;
+          // 'followWindow' washes the sidebar out behind an unfocused window.
+          visualEffectState: 'active' as const,
+          backgroundColor: '#00000000',
+        }
+        : { backgroundColor: chromeFallbackFill() }),
       // A click on an inactive window also reaches the page, so one click
       // both activates the window and performs the clicked action.
       acceptFirstMouse: true,
