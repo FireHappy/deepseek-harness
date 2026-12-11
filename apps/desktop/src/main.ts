@@ -30,7 +30,6 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
-import os from 'node:os'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -254,9 +253,10 @@ function chromeFallbackFill(): string {
 
 /** macOS 26 (Darwin 25) composites sidebar vibrancy over a transparent window slowly. */
 function darwinSidebarVibrancy(): boolean {
-  if (process.env.MDSH_VIBRANCY === '1') return true
+  // Rendering stays identical to upstream by default; the opaque fallback is
+  // opt-in for measuring macOS 26 compositing cost.
   if (process.env.MDSH_OPAQUE_WINDOW === '1') return false
-  return Number(os.release().split('.')[0] ?? 0) < 25
+  return true
 }
 
 /**
