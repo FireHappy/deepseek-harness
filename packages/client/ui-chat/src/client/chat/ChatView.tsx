@@ -24,6 +24,29 @@ import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepsee
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import css from './ChatView.module.css'
 
+/**
+ * Fork experiment — row-level `content-visibility`.
+ *
+ * A long Session keeps every row mounted (`ChatFlow` maps the whole entry list),
+ * so layout and paint grow with the transcript even though only a few rows are
+ * visible. `content-visibility: auto` lets the browser skip both for offscreen
+ * rows; `contain-intrinsic-size: auto` keeps the last measured height, so the
+ * scroll range stays stable. Rendering can force a skipped row back, so selection,
+ * find-in-page and accessibility still reach the content.
+ *
+ * Compare both modes in one build: `?cv=0` or
+ * `localStorage['dsh.fork.cvRows'] = '0'` turns it off.
+ */
+const ROW_CONTENT_VISIBILITY = ((): boolean => {
+  try {
+    if (new URLSearchParams(window.location.search).get('cv') === '0') return false
+    return window.localStorage.getItem('dsh.fork.cvRows') !== '0'
+  }
+  catch {
+    return true
+  }
+})()
+
 /** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
 function openFailureMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : String(error)
@@ -255,6 +278,7 @@ export function ChatView({
         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
         <div ref={scroll.listRef} className={css.scroll}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
+            data-cv-rows={ROW_CONTENT_VISIBILITY ? '' : undefined}
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
             {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}

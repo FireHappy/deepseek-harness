@@ -85,6 +85,15 @@
   flex-direction: column;
 }
 
+/* Fork experiment — skip layout and paint for rows outside the transcript
+   viewport. `auto` remembers the last rendered height per row, so a measured row
+   keeps its size after it scrolls away; the 220px fallback only covers rows this
+   Session has never rendered. Toggle off with `?cv=0` (see ChatView.tsx). */
+.column[data-cv-rows] :global([data-slot="conversation.chat.flow"]) > *:not([hidden]):not(.textInteraction) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
 /* The spacing a flow row takes above itself. Every rule that sets it and the
    margin-top that reads it apply to the same row, so it is registered without
    inheritance: when a neighbour's state changes the gap, only that row is
